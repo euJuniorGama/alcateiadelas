@@ -191,7 +191,7 @@
   .agenda-ev p{
     display:inline-block;margin:0;font-family:'Pacifico';font-style:normal;font-weight:400;
     font-size:17px;line-height:1.3;background:var(--creme);color:var(--vinho);
-    padding:9px 20px;border-radius:99px;letter-spacing:.01em;
+    padding:9px 20px;border-radius:24px;letter-spacing:.01em;
   }
 
   .agenda-tema{display:block;margin-top:8px;font-size:14px;font-weight:500;line-height:1.35;}
@@ -489,20 +489,21 @@
 
       <div class="agenda-panel">
         <span class="eyebrow">Agenda 2027</span>
-        <div class="agenda-grid">
+        <!-- Os encontros vêm do app (Admin > Encontros > "Mostrar no site"). Os de baixo só aparecem se o app não responder ou não tiver nenhum marcado. -->
+        <div class="agenda-grid" id="agendaGrid">
           <div class="agenda-col agenda-mes-vinho">
             <div class="agenda-month">Jan.</div>
-            <div class="agenda-ev"><span class="tag">Presencial · 14/01</span><p>Oficina de scrapbook</p><span class="agenda-tema">Quadro dos sonhos</span></div>
-            <div class="agenda-ev"><span class="tag">Surpresa · 28/01</span><p>Aulão aberto</p></div>
+            <div class="agenda-ev" data-dia="2027-01-14"><span class="tag">Presencial · 14/01</span><p>Oficina de scrapbook</p><span class="agenda-tema">Quadro dos sonhos</span></div>
+            <div class="agenda-ev" data-dia="2027-01-28"><span class="tag">Surpresa · 28/01</span><p>Aulão aberto</p></div>
           </div>
           <div class="agenda-col agenda-mes-coral">
             <div class="agenda-month">Fev.</div>
-            <div class="agenda-ev"><span class="tag">Presencial · 11/02</span><p>Wellness</p></div>
-            <div class="agenda-ev"><span class="tag online">Online · 25/02</span><p>Papo inteligência artificial</p></div>
+            <div class="agenda-ev" data-dia="2027-02-11"><span class="tag">Presencial · 11/02</span><p>Wellness</p></div>
+            <div class="agenda-ev" data-dia="2027-02-25"><span class="tag online">Online · 25/02</span><p>Papo inteligência artificial</p></div>
           </div>
           <div class="agenda-col agenda-mes-ouro">
             <div class="agenda-month">Mar.</div>
-            <div class="agenda-ev"><span class="tag">Presencial · 11/03</span><p>Especial 1 ano Alcateia Delas</p></div>
+            <div class="agenda-ev" data-dia="2027-03-11"><span class="tag">Presencial · 11/03</span><p>Especial 1 ano Alcateia Delas</p></div>
           </div>
         </div>
       </div>
@@ -786,6 +787,69 @@
     var url = 'https://wa.me/554733048446?text=' + encodeURIComponent(texto);
     window.open(url, '_blank');
   });
+})();
+
+(function(){
+  var grid = document.getElementById('agendaGrid');
+  if(!grid) return;
+  var titulo = grid.parentNode.querySelector('.eyebrow');
+  var MESES = ['Jan.','Fev.','Mar.','Abr.','Maio','Jun.','Jul.','Ago.','Set.','Out.','Nov.','Dez.'];
+  var CORES = ['agenda-mes-vinho','agenda-mes-coral','agenda-mes-ouro'];
+
+  function cria(tag, classe, texto){
+    var el = document.createElement(tag);
+    if(classe) el.className = classe;
+    if(texto) el.textContent = texto;
+    return el;
+  }
+  // Sempre no horário de Brasília, que é UTC-3 o ano todo.
+  function brasilia(quando){ return new Date(new Date(quando).getTime() - 3*60*60*1000).toISOString(); }
+
+  function mostra(encontros){
+    var anos = [], coluna, mesAtual, n = 0;
+    var novo = document.createDocumentFragment();
+    encontros.forEach(function(e){
+      var b = brasilia(e.inicio);
+      var ano = b.slice(0,4), mes = b.slice(0,7), hora = Number(b.slice(11,13)) + 'h' + b.slice(14,16).replace('00','');
+      if(anos.indexOf(ano) < 0) anos.push(ano);
+      if(mes !== mesAtual){
+        mesAtual = mes;
+        coluna = cria('div', 'agenda-col ' + CORES[n++ % CORES.length]);
+        coluna.appendChild(cria('div', 'agenda-month', MESES[Number(b.slice(5,7)) - 1]));
+        novo.appendChild(coluna);
+      }
+      var online = e.formato === 'online';
+      var ev = cria('div', 'agenda-ev');
+      ev.appendChild(cria('span', online ? 'tag online' : 'tag', (online ? 'Online' : 'Presencial') + ' · ' + b.slice(8,10) + '/' + b.slice(5,7) + '\u00a0·\u00a0' + hora));
+      ev.appendChild(cria('p', '', e.titulo));
+      if(e.texto) ev.appendChild(cria('span', 'agenda-tema', e.texto));
+      coluna.appendChild(ev);
+    });
+    grid.textContent = '';
+    grid.appendChild(novo);
+    titulo.textContent = 'Agenda ' + anos.join('/');
+  }
+
+  // Na lista fixa, some o que já passou.
+  var hoje = brasilia(Date.now()).slice(0,10);
+  grid.querySelectorAll('[data-dia]').forEach(function(ev){
+    if(ev.dataset.dia >= hoje) return;
+    var coluna = ev.parentNode;
+    ev.remove();
+    if(!coluna.querySelector('.agenda-ev')) coluna.remove();
+  });
+  if(!grid.children.length) grid.appendChild(cria('p', '', 'Novas datas em breve.'));
+
+  if(!window.fetch) return;
+  // Chave pública do app: só dá acesso à agenda marcada para o site.
+  fetch('https://jpsjpjpsiffcybvsyryj.supabase.co/rest/v1/rpc/agenda_do_site', {
+    headers: { apikey: 'sb_publishable_cJpGZUUTweuxEdLfiINnlA_8I3Iv1da' }
+  }).then(function(r){
+    if(!r.ok) throw new Error('agenda ' + r.status);
+    return r.json();
+  }).then(function(encontros){
+    if(encontros.length) mostra(encontros);
+  }).catch(function(){ /* sem resposta do app, fica a lista fixa */ });
 })();
 </script>
 
